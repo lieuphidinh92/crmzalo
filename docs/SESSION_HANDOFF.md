@@ -137,7 +137,7 @@ Nền thông báo dùng chung + việc đầu tiên: nhắc kế toán xuất VA
 - Kiểm tra: backend TypeScript + sale-app Vite build; `cd backend && node --import tsx scripts/test-debt-export.ts` (auth, org/member scope, số dư, kiểu ô, khách không nợ, ngày VN); UI desktop/mobile 390px, tải thành công và lỗi riêng không làm mất đơn; đối chiếu bản chụp 36 giao dịch của BM CARE còn nợ 48.852.000đ.
 - Triển khai cần backend nhánh `feature/sale-app-nhom1` và giao diện nhánh `main`.
 
-## 15/12/2026 — Tab "Doanh số nhân sự" trong Báo cáo (CHƯA deploy)
+## 15/12/2026 — Tab "Doanh số nhân sự" trong Báo cáo (deploy 15/12/2026)
 
 - Nhánh `feature/staff-sales-report` (tách từ `feature/sale-app-nhom1`), worktree `~/dev/zalo-crm/staff-sales-report`.
 - API: `GET /api/v1/sale-app/reports/staff-sales?month=YYYY-MM` (`&format=xlsx`) và `/staff-sales/:saleId`. Owner/admin xem tất cả, member chỉ của mình.
