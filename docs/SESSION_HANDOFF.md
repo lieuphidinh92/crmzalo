@@ -146,3 +146,12 @@ Nền thông báo dùng chung + việc đầu tiên: nhắc kế toán xuất VA
 - Kiểm tra: `cd backend && node --import tsx --test tests/staff-sales.test.ts`; đã đối chiếu 8 tháng (01–08/2026) trên bản sao dữ liệu, khớp báo cáo `/reports/order-sales`.
 - Anh Philip chốt 15/12/2026: 5 đơn chưa gán sale (PT00261, PT00274, PT00350, PT00497, PT00501) → gán Lê Huỳnh Đức (**đã ghi trên production**, trước đó `assigned_sale_id` = NULL). Đơn đứng tên "Admin" đúng là của Admin, không chuyển.
 - 8 đơn lệch đã thu + còn nợ so với tổng đơn: giữ nguyên số, báo cáo tự gắn nhãn "Cần đối soát".
+
+## 15/12/2026 — Lương tạm tính trên màn hình chính (nhánh `feature/staff-payroll`)
+
+- Thẻ "Lương tạm tính" ở Home (tự tải lại mỗi phút; ai không có cơ chế thì không hiện) + bảng cả đội và ô nhập giờ ở Báo cáo → Doanh số nhân sự (owner/admin).
+- API: `GET /api/v1/sale-app/payroll/me`, `GET /api/v1/sale-app/payroll`, `PUT /api/v1/sale-app/payroll/hours`. Code: `backend/src/modules/reports/payroll-{service,routes}.ts`.
+- **Mức lương nằm ở DB, KHÔNG ở code/docs**: `app_settings.setting_key = 'payroll_plans'`, JSON `{ userId: [cơ chế theo effective_from 'YYYY-MM'] }` (kiểu dữ liệu ở `payroll-service.ts`). Đổi mức: THÊM một cơ chế có tháng hiệu lực mới, đừng sửa cái cũ. Giờ làm: `payroll_hours:<tháng>:<userId>`.
+- Deploy: backend → ghi `payroll_plans` vào production → sale-app sang `main`. Không đổi schema.
+- Anh Philip chốt: đơn đầu của khách mới để riêng, chưa tính thưởng (chờ tỉ lệ). Cách hiểu đã duyệt: đạt mốc nào nhân % cho toàn bộ doanh số Manhae; cơ chế theo bậc tính mọi thương hiệu gồm cả đơn đầu; đơn đang xử lý vẫn tính tạm.
+- Test: `cd backend && node --import tsx --test tests/payroll.test.ts`.

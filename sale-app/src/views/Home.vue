@@ -7,6 +7,7 @@ import { api } from '../api/client';
 import { useScreenCache } from '../composables/use-screen-cache';
 import { useAuthStore } from '../stores/auth';
 import { useDashboardStore } from '../stores/dashboard';
+import PayrollCard from '../components/dashboard/PayrollCard.vue';
 import DashboardKpiStrip from '../components/dashboard/DashboardKpiStrip.vue';
 import TodayActionCenter from '../components/dashboard/TodayActionCenter.vue';
 import SalesKpiTree from '../components/dashboard/SalesKpiTree.vue';
@@ -81,6 +82,8 @@ function stockMeta(row) {
         <p class="mt-0.5 text-sm text-ink-secondary">Hôm nay là {{ today }}</p>
       </div>
     </header>
+
+    <PayrollCard class="mb-4" />
 
     <div v-if="loading" class="space-y-4" aria-label="Đang tải dashboard">
       <div class="grid grid-cols-2 gap-2 xl:grid-cols-6">
