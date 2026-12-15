@@ -22,6 +22,12 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api/],
         runtimeCaching: [
           {
+            // Số tính lương: không lưu lại trên máy, tránh người đăng nhập sau
+            // trên cùng thiết bị nhận bản của người trước khi mạng chậm.
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/sale-app/reports/staff-sales'),
+            handler: 'NetworkOnly',
+          },
+          {
             // Chunk không nạp sẵn (vd màn in chứng từ): lần đầu tải qua mạng,
             // từ lần 2 lấy từ máy → bấm in lần sau vẫn nhanh.
             urlPattern: ({ url }) => url.pathname.startsWith('/assets/') && url.pathname.endsWith('.js'),

@@ -1,14 +1,23 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
 import { api } from '../api/client';
 import { formatVND, formatVNDShort, formatDateVN, tierLabel } from '../composables/useFormat';
+import StaffSalesReport from '../components/StaffSalesReport.vue';
 
 dayjs.locale('vi');
 
+const route = useRoute();
 const router = useRouter();
+
+const tabs = [
+  { key: 'overview', label: 'Tổng quan' },
+  { key: 'staff', label: 'Doanh số nhân sự' },
+];
+const tab = computed(() => (route.query.tab === 'staff' ? 'staff' : 'overview'));
+const selectTab = (key) => router.push({ query: key === 'staff' ? { tab: 'staff' } : {} });
 
 const period = ref('this_month');
 const groupBy = ref('day');
@@ -57,7 +66,9 @@ async function load() {
 }
 
 watch([period, groupBy, skuGroupBy], load);
-onMounted(load);
+// Chỉ tải số tổng quan khi đang mở đúng tab đó.
+onMounted(() => { if (tab.value === 'overview') load(); });
+watch(tab, (value) => { if (value === 'overview' && !summary.value) load(); });
 
 // ── SVG chart helpers ────────────────────────────────────────────────────
 const chartW = 800;
@@ -177,14 +188,14 @@ const customerTypeLabel = (t) => {
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
       <div>
         <h1 class="text-xl lg:text-2xl font-bold text-ink-primary">Báo cáo</h1>
-        <p class="text-xs text-ink-secondary mt-0.5">
+        <p v-if="tab === 'overview'" class="text-xs text-ink-secondary mt-0.5">
           {{ summary?.period?.label ?? '—' }}
           <span v-if="summary?.period?.from">
             · {{ dayjs(summary.period.from).format('DD/MM') }} – {{ dayjs(summary.period.to).subtract(1, 'day').format('DD/MM/YYYY') }}
           </span>
         </p>
       </div>
-      <div class="flex gap-1.5 flex-wrap">
+      <div v-if="tab === 'overview'" class="flex gap-1.5 flex-wrap">
         <button
           v-for="chip in periodChips"
           :key="chip.key"
@@ -201,6 +212,22 @@ const customerTypeLabel = (t) => {
       </div>
     </div>
 
+    <div class="flex gap-5 border-b border-line-200 overflow-x-auto overflow-y-hidden">
+      <button
+        v-for="t in tabs"
+        :key="t.key"
+        @click="selectTab(t.key)"
+        :aria-current="tab === t.key ? 'page' : undefined"
+        class="h-11 text-sm font-semibold whitespace-nowrap shrink-0 border-b-2 active:opacity-70"
+        :class="tab === t.key ? 'border-royal-700 text-royal-700' : 'border-transparent text-ink-secondary hover:text-ink-primary'"
+      >
+        {{ t.label }}
+      </button>
+    </div>
+
+    <StaffSalesReport v-if="tab === 'staff'" />
+
+    <template v-else>
     <div v-if="errorMsg" class="bg-red-50 border border-red-200 text-red-700 rounded-card p-4 text-sm">
       {{ errorMsg }}
       <button @click="load" class="block mt-2 text-red-700 underline font-medium">Thử lại</button>
@@ -439,5 +466,6 @@ const customerTypeLabel = (t) => {
         </div>
       </div>
     </div>
+    </template>
   </div>
 </template>

@@ -259,3 +259,10 @@ bước) thì mở đúng mục trong
 - 03/11/2026 — Cross-subdomain warehouse exclusivity needs server revocation plus shared parent-domain cookies; BroadcastChannel/localStorage alone cannot synchronize sing and sale origins. Bind sessions to HttpOnly device cookies, serialize successful logins, and keep the active-warehouse signal non-authoritative. Remember sessions, never plaintext passwords. Reapply only the targeted Prisma field/index to the newer deployment schema instead of copying the older Desktop schema.
 
 - 03/11/2026 — When reproducing an import form, persist invoice and charge fields and recompute totals on the server rather than adding decorative inputs. Keep foreign-currency amounts in minor units, hide all summary totals as well as unit costs from restricted users, and validate supplier organization. Import drafts must remain stock-neutral until the existing warehouse confirmation gate.
+
+## Doanh số nhân sự để tính lương — 15/12/2026
+
+- Số tính lương chỉ dùng `assignedSaleId` (sale đứng tên đơn), KHÔNG dùng `orderScopeWhere`: hàm đó gộp cả đơn do mình tạo hộ và đơn của khách mình phụ trách → đội doanh số. Cờ `canViewAllOrders` cũng không mở được tab này.
+- Khách chung nhiều sale chỉ gắn nhãn, không nhân đôi tiền; tổng nhân viên phải bằng tổng công ty. Số KHÁCH thì tổng có thể nhỏ hơn cộng từng người (khách chung đếm 1 lần).
+- Khách cũ/mới phải xét đơn của cả công ty, kể cả khi nhân viên xem; khách mang `opening_balance` luôn là khách cũ. CRM chỉ có đơn từ 01/2026 nên các tháng đầu năm bị dư khách "mới".
+- Service worker của sale-app cache mọi `/api` theo URL, không phân biệt tài khoản → API có số nhạy cảm phải thêm luật `NetworkOnly` trong `vite.config.js`.
