@@ -28,7 +28,7 @@ export default defineConfig({
           {
             // Số tính lương: không lưu lại trên máy, tránh người đăng nhập sau
             // trên cùng thiết bị nhận bản của người trước khi mạng chậm.
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/sale-app/reports/staff-sales'),
+            urlPattern: ({ url }) => /^\/api\/v1\/sale-app\/(reports\/staff-sales|payroll)/.test(url.pathname),
             handler: 'NetworkOnly',
           },
           {

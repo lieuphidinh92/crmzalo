@@ -7,6 +7,7 @@ import { api } from '../api/client';
 import { useAuthStore } from '../stores/auth';
 import { formatVND, formatVNDShort } from '../composables/useFormat';
 import StaffSalesDetail from './StaffSalesDetail.vue';
+import PayrollTeam from './PayrollTeam.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -240,6 +241,8 @@ const kpis = computed(() => {
           </p>
         </template>
       </div>
+
+      <PayrollTeam v-if="auth.isAdmin" :month="month" />
     </template>
   </div>
 </template>
