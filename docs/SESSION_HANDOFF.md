@@ -153,6 +153,6 @@ Nền thông báo dùng chung + việc đầu tiên: nhắc kế toán xuất VA
 - API: `GET /api/v1/sale-app/payroll/me`, `GET /api/v1/sale-app/payroll`, `PUT /api/v1/sale-app/payroll/attendance` (`field`: `hours` | `days_off`). Code: `backend/src/modules/reports/payroll-{service,routes}.ts`.
 - **Mức lương nằm ở DB, KHÔNG ở code/docs**: `app_settings.setting_key = 'payroll_plans'`, JSON `{ userId: [cơ chế theo effective_from 'YYYY-MM'] }` (kiểu dữ liệu ở `payroll-service.ts`). Đổi mức: THÊM một cơ chế có tháng hiệu lực mới, đừng sửa cái cũ. Chấm công: `payroll_hours:<tháng>:<userId>`, `payroll_days_off:<tháng>:<userId>`.
 - Deploy: backend → ghi `payroll_plans` vào production → sale-app sang `main`. Không đổi schema.
-- Anh Philip chốt: đơn đầu của khách mới tính vào doanh số như đơn thường; lương cơ bản theo ngày đi làm thực tế. Cách hiểu đã duyệt: đạt mốc nào nhân % cho toàn bộ doanh số Manhae; cơ chế theo bậc tính mọi thương hiệu; đơn đang xử lý vẫn tính tạm.
+- Anh Philip chốt: đơn đầu của khách mới tính vào doanh số như đơn thường; lương cơ bản theo ngày đi làm thực tế. Cách hiểu đã duyệt: đạt mốc nào nhân % cho TỔNG doanh số mọi thương hiệu, không còn khoản 15% lợi nhuận hàng khác (đối chiếu: Đạt T11 309.430.000 × 0,5% = 1.547.150đ); cơ chế theo bậc tính mọi thương hiệu; đơn đang xử lý vẫn tính tạm.
 - Em tự hiểu, CHƯA được anh xác nhận: ngày công chuẩn = thứ 2–thứ 7 (chưa trừ ngày lễ); với cơ chế theo bậc chỉ P1 tính theo ngày công (`prorate: true`), P2/X3/bảo hiểm/P3 giữ nguyên.
 - Test: `cd backend && node --import tsx --test tests/payroll.test.ts`.

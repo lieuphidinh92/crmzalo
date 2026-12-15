@@ -16,7 +16,7 @@ const progress = computed(() => {
   <div class="grid gap-4 lg:grid-cols-2 lg:gap-8">
     <div>
       <div class="flex items-baseline justify-between gap-3 text-sm">
-        <span class="text-ink-secondary">{{ data.revenue_label }}</span>
+        <span class="text-ink-secondary">Tổng doanh số</span>
         <span class="font-bold text-ink-primary tabular-nums whitespace-nowrap">{{ formatVND(data.revenue) }}</span>
       </div>
       <div class="mt-2 h-2 overflow-hidden rounded-full bg-surface-soft">
@@ -34,7 +34,6 @@ const progress = computed(() => {
           Lương cơ bản tính đến hôm nay<template v-if="data.days.off">, đã trừ {{ data.days.off.toLocaleString('vi-VN') }} ngày nghỉ</template><template v-else>, chưa ghi nhận ngày nghỉ nào</template>.
         </li>
         <li v-if="data.in_progress_orders">{{ data.in_progress_orders }} đơn đang xử lý đã được tính tạm.</li>
-        <li v-if="data.missing_cost_lines" class="text-amber-600">{{ data.missing_cost_lines }} dòng hàng chưa có giá vốn nên chưa tính thưởng.</li>
       </ul>
     </div>
     <ul class="divide-y divide-line-200">

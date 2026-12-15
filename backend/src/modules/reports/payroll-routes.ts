@@ -40,8 +40,7 @@ async function loadPayroll(orgId: string, range: Range, onlyUserId?: string) {
     },
     select: {
       status: true, assignedSaleId: true,
-      totalAmount: true, totalAmountValue: true, discountAmount: true,
-      items: { select: { lineTotal: true, lineCost: true, product: { select: { brand: { select: { name: true } } } } } },
+      totalAmount: true, totalAmountValue: true,
     },
   });
   const attendanceRows = await prisma.appSetting.findMany({

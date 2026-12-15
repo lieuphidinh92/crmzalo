@@ -5,8 +5,8 @@
  * người là danh sách cơ chế theo tháng hiệu lực → đổi mức không làm sai tháng cũ.
  *
  * Hai loại cơ chế:
- *  - commission: lương cứng hoặc lương giờ + % doanh số nhãn chính (đạt mốc nào nhân
- *    % mốc đó cho TOÀN BỘ) + % lợi nhuận hàng khác.
+ *  - commission: lương cứng hoặc lương giờ + % TỔNG doanh số mọi thương hiệu (đạt
+ *    mốc nào nhân % mốc đó cho toàn bộ).
  *  - tier: tra bảng bậc theo doanh số mọi thương hiệu.
  * Đơn đầu của khách mới tính như đơn thường (anh Philip chốt lại 15/12/2026).
  *
@@ -23,9 +23,7 @@ export interface CommissionPlan {
   effective_from: string;
   base?: number;
   hourly_rate?: number;
-  brand: string;
   tiers: Array<{ from: number; rate: number }>; // rate theo %, vd 0.6 = 0,6%
-  other_profit_rate: number; // %, vd 15
 }
 export interface TierPlan {
   type: 'tier';
@@ -38,8 +36,6 @@ export interface PayrollOrder {
   status: string;
   totalAmount: number;
   totalAmountValue: unknown;
-  discountAmount: unknown;
-  items: Array<{ lineTotal: number; lineCost: unknown; product: { brand: { name: string } | null } | null }>;
 }
 interface PayLine { label: string; note: string | null; amount: number | null }
 
@@ -87,30 +83,17 @@ export function computePayroll(
   const inProgress = orders.filter((o) => !['completed', 'paid'].includes(o.status)).length;
   const lines: PayLine[] = [];
 
+  const revenue = orders.reduce((s, o) => s + Math.round(toNumber(o.totalAmountValue ?? o.totalAmount)), 0);
+
   if (plan.type === 'tier') {
-    const revenue = orders.reduce((s, o) => s + Math.round(toNumber(o.totalAmountValue ?? o.totalAmount)), 0);
     const { current, next } = pickTier(plan.tiers, revenue);
     for (const p of current?.pay ?? []) {
       if (p.amount) lines.push(p.prorate ? byDays(p.label, p.amount) : { label: p.label, note: null, amount: p.amount });
     }
-    return result(revenue, 'Doanh số xét bậc', current?.label ?? null,
-      next && { label: next.label, from: next.from }, 0);
+    return result(current?.label ?? null, next && { label: next.label, from: next.from });
   }
 
-  let brandRevenue = 0, otherProfit = 0, missingCost = 0;
-  for (const o of orders) {
-    const subtotal = o.items.reduce((s, i) => s + i.lineTotal, 0);
-    // Chiết khấu cả đơn chia đều theo giá trị dòng hàng; phí ship không tính doanh số.
-    const keep = subtotal > 0 ? Math.max(0, 1 - toNumber(o.discountAmount) / subtotal) : 1;
-    for (const item of o.items) {
-      const net = item.lineTotal * keep;
-      if (item.product?.brand?.name?.trim().toLowerCase() === plan.brand.toLowerCase()) brandRevenue += net;
-      else if (item.lineCost === null || item.lineCost === undefined) missingCost += 1;
-      else otherProfit += net - toNumber(item.lineCost);
-    }
-  }
-  brandRevenue = Math.round(brandRevenue);
-  const { current, next } = pickTier(plan.tiers, brandRevenue);
+  const { current, next } = pickTier(plan.tiers, revenue);
 
   if (plan.base) lines.push(byDays('Lương cơ bản', plan.base));
   if (plan.hourly_rate) {
@@ -121,32 +104,20 @@ export function computePayroll(
     });
   }
   lines.push({
-    label: `Thưởng doanh số ${plan.brand}`,
-    note: current ? `${pct(current.rate)} doanh số` : 'Chưa đạt mốc đầu tiên',
-    amount: Math.round((brandRevenue * (current?.rate ?? 0)) / 100),
+    label: 'Thưởng doanh số',
+    note: current ? `${pct(current.rate)} tổng doanh số` : 'Chưa đạt mốc đầu tiên',
+    amount: Math.round((revenue * (current?.rate ?? 0)) / 100),
   });
-  // Không trả lợi nhuận ra ngoài — nhân viên chỉ được thấy tiền thưởng.
-  lines.push({
-    label: 'Thưởng hàng thương mại khác',
-    note: `${pct(plan.other_profit_rate)} lợi nhuận`,
-    amount: Math.round((Math.max(0, otherProfit) * plan.other_profit_rate) / 100),
-  });
-  return result(brandRevenue, `Doanh số ${plan.brand}`, current ? `Mức ${pct(current.rate)}` : null,
-    next && { label: `mức ${pct(next.rate)}`, from: next.from }, missingCost);
+  return result(current ? `Mức ${pct(current.rate)}` : null, next && { label: `mức ${pct(next.rate)}`, from: next.from });
 
-  function result(
-    revenue: number, revenueLabel: string, level: string | null,
-    nextTier: { label: string; from: number } | null, missing: number,
-  ) {
+  function result(level: string | null, nextTier: { label: string; from: number } | null) {
     return {
       total: lines.reduce((s, l) => s + (l.amount ?? 0), 0),
       lines,
       revenue,
-      revenue_label: revenueLabel,
       level,
       next_tier: nextTier && { ...nextTier, remaining: nextTier.from - revenue },
       in_progress_orders: inProgress,
-      missing_cost_lines: missing,
       hourly: plan.type === 'commission' && Boolean(plan.hourly_rate),
       hours,
       days: { ...calendar, off: attendance.days_off, worked },

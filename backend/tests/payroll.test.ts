@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 
 // Mức lương giả, dữ liệu giả — không chạm DB.
 const commission = {
-  type: 'commission', effective_from: '2026-11', hourly_rate: 10, brand: 'Manhae', other_profit_rate: 10,
+  type: 'commission', effective_from: '2026-11', hourly_rate: 10,
   tiers: [{ from: 1000, rate: 1 }, { from: 2000, rate: 2 }],
 };
 const tier = {
@@ -54,14 +54,13 @@ test.after(() => app.close());
 const me = async (month = '2026-11') => (await app.inject(`/api/v1/sale-app/payroll/me?month=${month}`)).json().payroll;
 const put = (payload: any) => app.inject({ method: 'PUT', url: '/api/v1/sale-app/payroll/attendance', payload: { field: 'hours', ...payload } });
 
-test('hoa hồng: đạt mốc nhân cả doanh số, đơn đầu tính bình thường, thiếu giờ và giá vốn báo rõ', async () => {
+test('hoa hồng: đạt mốc nhân tổng doanh số mọi thương hiệu, gồm đơn đầu, thiếu giờ báo rõ', async () => {
   user = { id: 'an', role: 'member' };
   const p = await me();
-  assert.equal(p.revenue, 7100); // 2000 + 5000 (đơn đầu) + 100
-  assert.deepEqual(p.lines.map((l: any) => l.amount), [null, 142, 20]); // 2% × 7100; 10% × (500−300)
-  assert.equal(p.total, 162);
+  assert.equal(p.revenue, 7650); // Manhae 7100 + hàng khác 550
+  assert.deepEqual(p.lines.map((l: any) => l.amount), [null, 153]); // 2% × 7650
+  assert.equal(p.total, 153);
   assert.equal(p.next_tier, null);
-  assert.equal(p.missing_cost_lines, 1);
   assert.equal(p.in_progress_orders, 1);
   assert.ok(!JSON.stringify(p).includes('profit'));
 });
@@ -104,7 +103,7 @@ test('nhân viên không xem được cả đội, không tự sửa giờ; qu�
   assert.equal((await put({ month: '2026-11', user_id: 'an', value: 9 })).statusCode, 403);
   user = { id: 'sep', role: 'owner' };
   assert.equal((await app.inject('/api/v1/sale-app/payroll?month=2026-11')).json().staff.length, 2);
-  assert.equal((await put({ month: '2026-11', user_id: 'an', value: 10.5 })).json().payroll.total, 267);
+  assert.equal((await put({ month: '2026-11', user_id: 'an', value: 10.5 })).json().payroll.total, 258);
   for (const value of [-1, 745, '8']) assert.equal((await put({ month: '2026-11', user_id: 'an', value })).statusCode, 400);
   assert.equal((await put({ month: '2026-11', user_id: 'an', value: null })).json().payroll.hours, null);
   user = null;

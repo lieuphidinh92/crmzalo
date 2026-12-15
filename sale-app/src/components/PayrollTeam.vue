@@ -88,7 +88,7 @@ async function saveAttendance(person) {
         >
           <span class="min-w-0">
             <span class="block text-sm font-semibold text-royal-700">{{ s.name }}</span>
-            <span class="block text-[11px] text-ink-secondary">{{ s.level || 'Chưa đạt mốc' }} · {{ s.revenue_label }} {{ formatVND(s.revenue) }}</span>
+            <span class="block text-[11px] text-ink-secondary">{{ s.level || 'Chưa đạt mốc' }} · Doanh số {{ formatVND(s.revenue) }}</span>
           </span>
           <span class="shrink-0 text-right">
             <span class="block text-sm font-bold text-ink-primary tabular-nums">{{ formatVND(s.total) }}</span>

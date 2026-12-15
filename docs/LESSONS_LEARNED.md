@@ -267,4 +267,5 @@ bước) thì mở đúng mục trong
 - Khách cũ/mới phải xét đơn của cả công ty, kể cả khi nhân viên xem; khách mang `opening_balance` luôn là khách cũ. CRM chỉ có đơn từ 01/2026 nên các tháng đầu năm bị dư khách "mới".
 - Service worker của sale-app cache mọi `/api` theo URL, không phân biệt tài khoản → API có số nhạy cảm phải thêm luật `NetworkOnly` trong `vite.config.js`.
 
+- **15/12/2026 — Công thức lương hiểu sai:** "sale cứ tính tổng doanh số" = tổng mọi thương hiệu, em lại chỉ gộp đơn đầu. Câu chốt về tiền phải quy ra một con số cụ thể của một người để đối chiếu trước khi đưa lên.
 - **15/12/2026 — Thử code với production ở chế độ chỉ đọc:** node-postgres + cổng Supabase bỏ qua cả `PGOPTIONS` lẫn `?options=`, nên tưởng là chỉ đọc mà không phải. Chặn ghi ở tầng Prisma (`$extends` ném lỗi với mọi thao tác ngoài find/count/aggregate/groupBy) và thử một lệnh ghi phải bị chặn trước khi chạy tiếp.
