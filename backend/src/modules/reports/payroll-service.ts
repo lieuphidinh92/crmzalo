@@ -6,7 +6,8 @@
  *
  * Hai loại cơ chế:
  *  - commission: lương cứng hoặc lương giờ + % TỔNG doanh số mọi thương hiệu (đạt
- *    mốc nào nhân % mốc đó cho toàn bộ).
+ *    mốc nào nhân % mốc đó cho toàn bộ). Nếu có `brand`: % chỉ tính trên doanh số
+ *    thương hiệu đó, hàng khác thưởng `other_profit_rate` % lợi nhuận.
  *  - tier: tra bảng bậc theo doanh số mọi thương hiệu.
  * Đơn đầu của khách mới tính như đơn thường (anh Philip chốt lại 15/12/2026).
  *
@@ -24,6 +25,8 @@ export interface CommissionPlan {
   base?: number;
   hourly_rate?: number;
   tiers: Array<{ from: number; rate: number }>; // rate theo %, vd 0.6 = 0,6%
+  brand?: string;
+  other_profit_rate?: number; // %, chỉ dùng khi có brand
 }
 export interface TierPlan {
   type: 'tier';
@@ -36,6 +39,8 @@ export interface PayrollOrder {
   status: string;
   totalAmount: number;
   totalAmountValue: unknown;
+  discountAmount: unknown;
+  items: Array<{ lineTotal: number; lineCost: unknown; product: { brand: { name: string } | null } | null }>;
 }
 interface PayLine { label: string; note: string | null; amount: number | null }
 
@@ -58,6 +63,23 @@ export function planForMonth(plans: PayrollPlan[] | undefined, month: string): P
   return [...(plans ?? [])]
     .filter((p) => p.effective_from <= month)
     .sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0] ?? null;
+}
+
+/** Tách doanh số một thương hiệu và lợi nhuận hàng còn lại. */
+function splitByBrand(orders: PayrollOrder[], brand: string) {
+  let revenue = 0, otherProfit = 0, missingCost = 0;
+  for (const o of orders) {
+    const subtotal = o.items.reduce((s, i) => s + i.lineTotal, 0);
+    // Chiết khấu cả đơn chia đều theo giá trị dòng hàng; phí ship không tính doanh số.
+    const keep = subtotal > 0 ? Math.max(0, 1 - toNumber(o.discountAmount) / subtotal) : 1;
+    for (const item of o.items) {
+      const net = item.lineTotal * keep;
+      if (item.product?.brand?.name?.trim().toLowerCase() === brand.toLowerCase()) revenue += net;
+      else if (item.lineCost === null || item.lineCost === undefined) missingCost += 1;
+      else otherProfit += net - toNumber(item.lineCost);
+    }
+  }
+  return { revenue: Math.round(revenue), otherProfit: Math.max(0, otherProfit), missingCost };
 }
 
 function pickTier<T extends { from: number }>(tiers: T[], revenue: number) {
@@ -83,7 +105,8 @@ export function computePayroll(
   const inProgress = orders.filter((o) => !['completed', 'paid'].includes(o.status)).length;
   const lines: PayLine[] = [];
 
-  const revenue = orders.reduce((s, o) => s + Math.round(toNumber(o.totalAmountValue ?? o.totalAmount)), 0);
+  const split = plan.type === 'commission' && plan.brand ? splitByBrand(orders, plan.brand) : null;
+  const revenue = split ? split.revenue : orders.reduce((s, o) => s + Math.round(toNumber(o.totalAmountValue ?? o.totalAmount)), 0);
 
   if (plan.type === 'tier') {
     const { current, next } = pickTier(plan.tiers, revenue);
@@ -104,10 +127,15 @@ export function computePayroll(
     });
   }
   lines.push({
-    label: 'Thưởng doanh số',
-    note: current ? `${pct(current.rate)} tổng doanh số` : 'Chưa đạt mốc đầu tiên',
+    label: split ? `Thưởng doanh số ${plan.brand}` : 'Thưởng doanh số',
+    note: current ? `${pct(current.rate)} ${split ? 'doanh số' : 'tổng doanh số'}` : 'Chưa đạt mốc đầu tiên',
     amount: Math.round((revenue * (current?.rate ?? 0)) / 100),
   });
+  if (split) {
+    // Không trả lợi nhuận ra ngoài — nhân viên chỉ được thấy tiền thưởng.
+    const rate = plan.other_profit_rate ?? 0;
+    lines.push({ label: 'Thưởng hàng khác', note: `${pct(rate)} lợi nhuận`, amount: Math.round((split.otherProfit * rate) / 100) });
+  }
   return result(current ? `Mức ${pct(current.rate)}` : null, next && { label: `mức ${pct(next.rate)}`, from: next.from });
 
   function result(level: string | null, nextTier: { label: string; from: number } | null) {
@@ -115,6 +143,8 @@ export function computePayroll(
       total: lines.reduce((s, l) => s + (l.amount ?? 0), 0),
       lines,
       revenue,
+      revenue_label: split && plan.type === 'commission' ? `Doanh số ${plan.brand}` : 'Tổng doanh số',
+      missing_cost_lines: split?.missingCost ?? 0,
       level,
       next_tier: nextTier && { ...nextTier, remaining: nextTier.from - revenue },
       in_progress_orders: inProgress,

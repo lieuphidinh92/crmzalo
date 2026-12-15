@@ -24,6 +24,7 @@ const db = [
   order('a3', 'an', 'MOI', '2026-11-04', [line('Manhae', 100, 1)], { status: 'shipping' }),
   order('b1', 'binh', 'MOI2', '2026-11-05', [line('Optibac', 400, 1)]),
 ];
+const brandPlan = { ...commission, hourly_rate: undefined, brand: 'Manhae', other_profit_rate: 10 };
 const settings = new Map<string, string>([['payroll_plans', JSON.stringify({ an: [commission], binh: [tier] })]]);
 const people = [{ id: 'an', fullName: 'An' }, { id: 'binh', fullName: 'Bình' }];
 (globalThis as any).prisma = {
@@ -63,6 +64,17 @@ test('hoa hồng: đạt mốc nhân tổng doanh số mọi thương hiệu, g�
   assert.equal(p.next_tier, null);
   assert.equal(p.in_progress_orders, 1);
   assert.ok(!JSON.stringify(p).includes('profit'));
+});
+
+test('cơ chế theo thương hiệu: % chỉ trên Manhae, hàng khác theo lợi nhuận, thiếu giá vốn báo rõ', async () => {
+  const saved = settings.get('payroll_plans')!;
+  settings.set('payroll_plans', JSON.stringify({ an: [brandPlan] }));
+  user = { id: 'an', role: 'member' };
+  const p = await me();
+  settings.set('payroll_plans', saved);
+  assert.deepEqual([p.revenue, p.revenue_label, p.missing_cost_lines], [7100, 'Doanh số Manhae', 1]);
+  assert.deepEqual(p.lines.map((l: any) => l.amount), [142, 20]); // 2% × 7100; 10% × (500−300)
+  assert.ok(!/profit|cost_total/i.test(JSON.stringify(p)));
 });
 
 test('bậc lương: đúng mốc là lên bậc, tính mọi thương hiệu và cả đơn đầu', async () => {
