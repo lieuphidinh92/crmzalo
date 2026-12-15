@@ -144,4 +144,5 @@ Nền thông báo dùng chung + việc đầu tiên: nhắc kế toán xuất VA
 - Code: `backend/src/modules/reports/staff-sales-{service,routes,export}.ts` · `sale-app/src/components/StaffSales{Report,Detail}.vue` · tab ở `views/Reports.vue`.
 - Không đổi schema, không cần biến môi trường. Deploy: backend lên `feature/sale-app-nhom1` TRƯỚC, rồi sale-app sang `main`.
 - Kiểm tra: `cd backend && node --import tsx --test tests/staff-sales.test.ts`; đã đối chiếu 8 tháng (01–08/2026) trên bản sao dữ liệu, khớp báo cáo `/reports/order-sales`.
-- Cần anh Philip rà trước khi chốt lương: đơn đứng tên "Admin", đơn chưa gán sale (PT00501 tháng 4: 440,1 triệu, không ghi đã thu lẫn còn nợ).
+- Anh Philip chốt 15/12/2026: 5 đơn chưa gán sale (PT00261, PT00274, PT00350, PT00497, PT00501) → gán Lê Huỳnh Đức (**đã ghi trên production**, trước đó `assigned_sale_id` = NULL). Đơn đứng tên "Admin" đúng là của Admin, không chuyển.
+- 8 đơn lệch đã thu + còn nợ so với tổng đơn: giữ nguyên số, báo cáo tự gắn nhãn "Cần đối soát".
