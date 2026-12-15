@@ -30,8 +30,8 @@ const progress = computed(() => {
         <template v-else>Đã đạt mức cao nhất.</template>
       </p>
       <ul class="mt-3 space-y-1 text-xs text-ink-secondary">
-        <li v-if="data.first_orders.count">
-          {{ data.first_orders.count }} đơn đầu của khách mới ({{ formatVND(data.first_orders.amount) }}) để riêng, chưa tính thưởng.
+        <li v-if="!data.hourly">
+          Lương cơ bản tính đến hôm nay<template v-if="data.days.off">, đã trừ {{ data.days.off.toLocaleString('vi-VN') }} ngày nghỉ</template><template v-else>, chưa ghi nhận ngày nghỉ nào</template>.
         </li>
         <li v-if="data.in_progress_orders">{{ data.in_progress_orders }} đơn đang xử lý đã được tính tạm.</li>
         <li v-if="data.missing_cost_lines" class="text-amber-600">{{ data.missing_cost_lines }} dòng hàng chưa có giá vốn nên chưa tính thưởng.</li>

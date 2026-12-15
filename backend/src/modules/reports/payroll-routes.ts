@@ -1,7 +1,7 @@
 /**
  * GET /api/v1/sale-app/payroll/me?month=YYYY-MM  → lương tạm tính của CHÍNH MÌNH
  * GET /api/v1/sale-app/payroll?month=YYYY-MM     → cả đội (owner/admin)
- * PUT /api/v1/sale-app/payroll/hours             → nhập tổng giờ làm tháng (owner/admin)
+ * PUT /api/v1/sale-app/payroll/attendance        → nhập giờ làm / ngày nghỉ của tháng (owner/admin)
  */
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { prisma } from '../../shared/database/prisma-client.js';
@@ -10,12 +10,12 @@ import { authMiddleware } from '../auth/auth-middleware.js';
 import { requireRole } from '../auth/role-middleware.js';
 import { reqUser } from '../orders/order-service.js';
 import { dashboardMonthRange } from '../sale-app/dashboard-month.js';
-import { computePayroll, planForMonth, type PayrollPlan } from './payroll-service.js';
+import { computePayroll, planForMonth, workingDays, type Attendance, type PayrollPlan } from './payroll-service.js';
 import { COUNTABLE_STATUSES } from './staff-sales-service.js';
 
 const PLANS_KEY = 'payroll_plans';
-// Mỗi người/tháng một dòng riêng → hai người cùng nhập giờ không ghi đè nhau.
-const hoursKey = (month: string, userId: string) => `payroll_hours:${month}:${userId}`;
+// Mỗi người/tháng/loại một dòng riêng → hai người cùng nhập không ghi đè nhau.
+const attendanceKey = (field: keyof Attendance, month: string, userId: string) => `payroll_${field}:${month}:${userId}`;
 type Range = ReturnType<typeof dashboardMonthRange>;
 
 async function loadPayroll(orgId: string, range: Range, onlyUserId?: string) {
@@ -39,40 +39,28 @@ async function loadPayroll(orgId: string, range: Range, onlyUserId?: string) {
       OR: [{ orderDate: dateRange }, { orderDate: null, createdAt: dateRange }],
     },
     select: {
-      id: true, status: true, contactId: true, assignedSaleId: true,
+      status: true, assignedSaleId: true,
       totalAmount: true, totalAmountValue: true, discountAmount: true,
       items: { select: { lineTotal: true, lineCost: true, product: { select: { brand: { select: { name: true } } } } } },
     },
   });
-  // Đơn đầu xét trên CẢ công ty: đơn sớm nhất của khách; khách có nợ đầu kỳ là khách cũ.
-  const history = await prisma.order.findMany({
-    where: {
-      orgId, contactId: { in: [...new Set(orders.map((o) => o.contactId))] },
-      status: { in: [...COUNTABLE_STATUSES, 'opening_balance'] },
-    },
-    select: { id: true, contactId: true, status: true, orderDate: true, createdAt: true },
-  });
-  const firstByContact = new Map<string, (typeof history)[number]>();
-  const day = (o: (typeof history)[number]) => (o.orderDate ?? o.createdAt).getTime();
-  for (const o of history) {
-    const seen = firstByContact.get(o.contactId);
-    if (seen?.status === 'opening_balance') continue;
-    if (!seen || o.status === 'opening_balance' || day(o) < day(seen)
-      || (day(o) === day(seen) && o.createdAt < seen.createdAt)) firstByContact.set(o.contactId, o);
-  }
-  const firstIds = new Set([...firstByContact.values()].map((o) => o.id));
-  const hourRows = await prisma.appSetting.findMany({
-    where: { orgId, settingKey: { in: userIds.map((id) => hoursKey(range.month, id)) } },
+  const attendanceRows = await prisma.appSetting.findMany({
+    where: { orgId, settingKey: { in: userIds.flatMap((id) => [attendanceKey('hours', range.month, id), attendanceKey('days_off', range.month, id)]) } },
     select: { settingKey: true, valuePlain: true },
   });
-  const hours = new Map(hourRows.map((r) => [r.settingKey, Number(r.valuePlain)]));
+  const entered = new Map(attendanceRows.map((r) => [r.settingKey, Number(r.valuePlain)]));
+  const calendar = workingDays(range.month);
 
   return users.map((u) => ({
     user_id: u.id,
     name: u.fullName,
     ...computePayroll(
       planForMonth(plans[u.id], range.month)!, orders.filter((o) => o.assignedSaleId === u.id),
-      firstIds, hours.get(hoursKey(range.month, u.id)) ?? null,
+      {
+        hours: entered.get(attendanceKey('hours', range.month, u.id)) ?? null,
+        days_off: entered.get(attendanceKey('days_off', range.month, u.id)) ?? null,
+      },
+      calendar,
     ),
   }));
 }
@@ -117,23 +105,25 @@ export async function payrollRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  app.put<{ Body: { month?: string; user_id?: string; hours?: number | null } }>(
-    '/api/v1/sale-app/payroll/hours', { preHandler: requireRole('owner', 'admin') },
+  app.put<{ Body: { month?: string; user_id?: string; field?: string; value?: number | null } }>(
+    '/api/v1/sale-app/payroll/attendance', { preHandler: requireRole('owner', 'admin') },
     async (request, reply) => {
-      const { month, user_id: userId, hours } = request.body ?? {};
+      const { month, user_id: userId, field, value } = request.body ?? {};
       if (!month || !userId) return reply.status(400).send({ error: 'Thiếu tháng hoặc nhân viên' });
       const range = parseMonth(month, reply);
       if (!range) return reply;
-      if (hours !== null && (typeof hours !== 'number' || !Number.isFinite(hours) || hours < 0 || hours > 744)) {
-        return reply.status(400).send({ error: 'Số giờ phải từ 0 đến 744' });
+      if (field !== 'hours' && field !== 'days_off') return reply.status(400).send({ error: 'Loại chấm công không hợp lệ' });
+      const max = field === 'hours' ? 744 : workingDays(range.month).standard;
+      if (value !== null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > max)) {
+        return reply.status(400).send({ error: `${field === 'hours' ? 'Số giờ làm' : 'Số ngày nghỉ'} phải từ 0 đến ${max}` });
       }
       try {
         const { orgId } = reqUser(request);
         const person = await prisma.user.findFirst({ where: { id: userId, orgId }, select: { id: true } });
         if (!person) return reply.status(404).send({ error: 'Không tìm thấy nhân viên' });
-        const settingKey = hoursKey(range.month, userId);
-        const valuePlain = String(hours);
-        if (hours === null) await prisma.appSetting.deleteMany({ where: { orgId, settingKey } });
+        const settingKey = attendanceKey(field, range.month, userId);
+        const valuePlain = String(value);
+        if (value === null) await prisma.appSetting.deleteMany({ where: { orgId, settingKey } });
         else {
           await prisma.appSetting.upsert({
             where: { orgId_settingKey: { orgId, settingKey } },
@@ -143,8 +133,8 @@ export async function payrollRoutes(app: FastifyInstance): Promise<void> {
         const [payroll] = await loadPayroll(orgId, range, userId);
         return { payroll: payroll ?? null };
       } catch (err) {
-        logger.error('[payroll] hours error:', err);
-        return reply.status(500).send({ error: 'Không lưu được giờ làm' });
+        logger.error('[payroll] attendance error:', err);
+        return reply.status(500).send({ error: 'Không lưu được chấm công' });
       }
     },
   );

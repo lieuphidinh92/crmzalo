@@ -9,7 +9,7 @@ const commission = {
 };
 const tier = {
   type: 'tier', effective_from: '2026-01',
-  tiers: [{ from: 0, label: 'Bậc 1', pay: [{ label: 'P1', amount: 70 }] }, { from: 400, label: 'Bậc 2', pay: [{ label: 'P1', amount: 70 }, { label: 'P3', amount: 30 }] }],
+  tiers: [{ from: 0, label: 'Bậc 1', pay: [{ label: 'P1', amount: 75, prorate: true }] }, { from: 400, label: 'Bậc 2', pay: [{ label: 'P1', amount: 75, prorate: true }, { label: 'P3', amount: 30 }] }],
 };
 const at = (d: string) => new Date(`${d}T10:00:00+07:00`);
 const line = (brand: string, lineTotal: number, lineCost: number | null) => ({ lineTotal, lineCost, product: { brand: { name: brand } } });
@@ -35,11 +35,13 @@ const people = [{ id: 'an', fullName: 'An' }, { id: 'binh', fullName: 'Bình' }]
   },
   user: { findMany: async ({ where }: any) => people.filter((p) => where.id.in.includes(p.id)), findFirst: async ({ where }: any) => people.find((p) => p.id === where.id) ?? null },
   order: {
-    findMany: async ({ where }: any) => (where.contactId
-      ? db.filter((o) => where.contactId.in.includes(o.contactId))
-      : db.filter((o) => where.assignedSaleId.in.includes(o.assignedSaleId) && o.orderDate >= where.OR[0].orderDate.gte && o.orderDate < where.OR[0].orderDate.lt)),
+    findMany: async ({ where }: any) => db.filter((o) => where.assignedSaleId.in.includes(o.assignedSaleId)
+      && o.orderDate >= where.OR[0].orderDate.gte && o.orderDate < where.OR[0].orderDate.lt),
   },
 };
+// Chốt đồng hồ ở 15/12/2026 giờ VN để tháng 11 đã hết, tháng 12 mới qua một phần.
+test.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T10:00:00+07:00') });
+const { workingDays } = await import('../src/modules/reports/payroll-service.js');
 const { payrollRoutes } = await import('../src/modules/reports/payroll-routes.js');
 let user: any;
 const app = Fastify();
@@ -50,15 +52,14 @@ app.decorateRequest('jwtVerify', async function (this: any) {
 await app.register(payrollRoutes);
 test.after(() => app.close());
 const me = async (month = '2026-11') => (await app.inject(`/api/v1/sale-app/payroll/me?month=${month}`)).json().payroll;
-const put = (payload: any) => app.inject({ method: 'PUT', url: '/api/v1/sale-app/payroll/hours', payload });
+const put = (payload: any) => app.inject({ method: 'PUT', url: '/api/v1/sale-app/payroll/attendance', payload: { field: 'hours', ...payload } });
 
-test('hoa hồng: đạt mốc nhân cả doanh số, đơn đầu để riêng, thiếu giờ và giá vốn báo rõ', async () => {
+test('hoa hồng: đạt mốc nhân cả doanh số, đơn đầu tính bình thường, thiếu giờ và giá vốn báo rõ', async () => {
   user = { id: 'an', role: 'member' };
   const p = await me();
-  assert.equal(p.revenue, 2100); // 2000 + 100, không gồm đơn đầu 5000
-  assert.deepEqual(p.first_orders, { count: 1, amount: 5000 });
-  assert.deepEqual(p.lines.map((l: any) => l.amount), [null, 42, 20]); // 2% × 2100; 10% × (500−300)
-  assert.equal(p.total, 62);
+  assert.equal(p.revenue, 7100); // 2000 + 5000 (đơn đầu) + 100
+  assert.deepEqual(p.lines.map((l: any) => l.amount), [null, 142, 20]); // 2% × 7100; 10% × (500−300)
+  assert.equal(p.total, 162);
   assert.equal(p.next_tier, null);
   assert.equal(p.missing_cost_lines, 1);
   assert.equal(p.in_progress_orders, 1);
@@ -69,9 +70,25 @@ test('bậc lương: đúng mốc là lên bậc, tính mọi thương hiệu v�
   user = { id: 'binh', role: 'member' };
   const p = await me();
   assert.equal(p.level, 'Bậc 2');
-  assert.equal(p.total, 100);
+  assert.equal(p.total, 105);
   const before = await me('2026-12');
-  assert.deepEqual([before.level, before.total, before.next_tier.remaining], ['Bậc 1', 70, 400]);
+  assert.deepEqual([before.level, before.total, before.next_tier.remaining], ['Bậc 1', 36, 400]);
+});
+
+test('lương cơ bản theo ngày công: trừ ngày nghỉ, không đụng khoản hiệu quả', async () => {
+  assert.deepEqual(workingDays('2026-11'), { standard: 25, elapsed: 25 });
+  assert.deepEqual(workingDays('2026-12'), { standard: 27, elapsed: 13 });
+  assert.deepEqual(workingDays('2027-01'), { standard: 26, elapsed: 0 });
+  // 00:30 ngày 1/12 ở VN vẫn là 30/11 theo UTC.
+  assert.equal(workingDays('2026-12', new Date('2026-11-30T17:30:00Z')).elapsed, 1);
+  user = { id: 'sep', role: 'owner' };
+  const off = (value: any) => put({ month: '2026-11', user_id: 'binh', field: 'days_off', value });
+  const p = (await off(2.5)).json().payroll;
+  assert.equal(p.days.worked, 22.5);
+  assert.deepEqual(p.lines.map((l: any) => l.amount), [67.5, 30].map(Math.round));
+  assert.equal((await off(26)).statusCode, 400);
+  assert.equal((await put({ month: '2026-11', user_id: 'binh', field: 'luong', value: 1 })).statusCode, 400);
+  assert.equal((await off(null)).json().payroll.total, 105);
 });
 
 test('cơ chế chưa hiệu lực hoặc người không có cơ chế thì không có thẻ', async () => {
@@ -84,12 +101,12 @@ test('cơ chế chưa hiệu lực hoặc người không có cơ chế thì kh�
 test('nhân viên không xem được cả đội, không tự sửa giờ; quản lý thì được', async () => {
   user = { id: 'an', role: 'member', canViewAllOrders: true };
   assert.equal((await app.inject('/api/v1/sale-app/payroll?month=2026-11')).statusCode, 403);
-  assert.equal((await put({ month: '2026-11', user_id: 'an', hours: 9 })).statusCode, 403);
+  assert.equal((await put({ month: '2026-11', user_id: 'an', value: 9 })).statusCode, 403);
   user = { id: 'sep', role: 'owner' };
   assert.equal((await app.inject('/api/v1/sale-app/payroll?month=2026-11')).json().staff.length, 2);
-  assert.equal((await put({ month: '2026-11', user_id: 'an', hours: 10.5 })).json().payroll.total, 167);
-  for (const hours of [-1, 745, '8']) assert.equal((await put({ month: '2026-11', user_id: 'an', hours })).statusCode, 400);
-  assert.equal((await put({ month: '2026-11', user_id: 'an', hours: null })).json().payroll.hours, null);
+  assert.equal((await put({ month: '2026-11', user_id: 'an', value: 10.5 })).json().payroll.total, 267);
+  for (const value of [-1, 745, '8']) assert.equal((await put({ month: '2026-11', user_id: 'an', value })).statusCode, 400);
+  assert.equal((await put({ month: '2026-11', user_id: 'an', value: null })).json().payroll.hours, null);
   user = null;
   assert.equal((await app.inject('/api/v1/sale-app/payroll/me')).statusCode, 401);
 });

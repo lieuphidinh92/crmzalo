@@ -6,9 +6,13 @@
  *
  * Hai loại cơ chế:
  *  - commission: lương cứng hoặc lương giờ + % doanh số nhãn chính (đạt mốc nào nhân
- *    % mốc đó cho TOÀN BỘ) + % lợi nhuận hàng khác. Đơn đầu của khách để riêng,
- *    chưa tính (chờ tỉ lệ riêng).
- *  - tier: tra bảng bậc theo doanh số mọi thương hiệu, gồm cả đơn đầu.
+ *    % mốc đó cho TOÀN BỘ) + % lợi nhuận hàng khác.
+ *  - tier: tra bảng bậc theo doanh số mọi thương hiệu.
+ * Đơn đầu của khách mới tính như đơn thường (anh Philip chốt lại 15/12/2026).
+ *
+ * Lương cơ bản (lương cứng, khoản có `prorate` như P1) tính theo NGÀY CÔNG thực tế:
+ * mức × ngày đi làm / ngày công chuẩn. Ngày chuẩn = thứ 2–thứ 7 của tháng; ngày đi làm
+ * = ngày chuẩn đã qua (gồm hôm nay) − ngày nghỉ quản lý nhập → tự tăng mỗi ngày.
  *
  * Doanh số theo sale đứng tên đơn, cùng trạng thái/tháng VN với tab Doanh số nhân sự.
  */
@@ -26,12 +30,11 @@ export interface CommissionPlan {
 export interface TierPlan {
   type: 'tier';
   effective_from: string;
-  tiers: Array<{ from: number; label: string; pay: Array<{ label: string; amount: number }> }>;
+  tiers: Array<{ from: number; label: string; pay: Array<{ label: string; amount: number; prorate?: boolean }> }>;
 }
 export type PayrollPlan = CommissionPlan | TierPlan;
 
 export interface PayrollOrder {
-  id: string;
   status: string;
   totalAmount: number;
   totalAmountValue: unknown;
@@ -39,6 +42,21 @@ export interface PayrollOrder {
   items: Array<{ lineTotal: number; lineCost: unknown; product: { brand: { name: string } | null } | null }>;
 }
 interface PayLine { label: string; note: string | null; amount: number | null }
+
+export interface Attendance { hours: number | null; days_off: number | null }
+
+/** Ngày công chuẩn của tháng và số ngày đã qua tới hôm nay, theo lịch VN, nghỉ chủ nhật. */
+export function workingDays(month: string, now = new Date()) {
+  const today = new Date(now.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
+  const [year, monthNumber] = month.split('-').map(Number);
+  let standard = 0, elapsed = 0;
+  for (const d = new Date(Date.UTC(year, monthNumber - 1, 1)); d.getUTCMonth() === monthNumber - 1; d.setUTCDate(d.getUTCDate() + 1)) {
+    if (d.getUTCDay() === 0) continue;
+    standard += 1;
+    if (d.toISOString().slice(0, 10) <= today) elapsed += 1;
+  }
+  return { standard, elapsed };
+}
 
 export function planForMonth(plans: PayrollPlan[] | undefined, month: string): PayrollPlan | null {
   return [...(plans ?? [])]
@@ -56,30 +74,34 @@ function pickTier<T extends { from: number }>(tiers: T[], revenue: number) {
 const pct = (rate: number) => `${rate.toLocaleString('vi-VN')}%`;
 
 export function computePayroll(
-  plan: PayrollPlan, orders: PayrollOrder[], firstOrderIds: Set<string>, hours: number | null,
+  plan: PayrollPlan, orders: PayrollOrder[], attendance: Attendance,
+  calendar: { standard: number; elapsed: number },
 ) {
+  const { hours } = attendance;
+  const worked = Math.max(0, calendar.elapsed - (attendance.days_off ?? 0));
+  const byDays = (label: string, amount: number): PayLine => ({
+    label,
+    note: `${worked.toLocaleString('vi-VN')}/${calendar.standard} ngày công × ${amount.toLocaleString('vi-VN')}đ`,
+    amount: Math.round((amount * worked) / calendar.standard),
+  });
   const inProgress = orders.filter((o) => !['completed', 'paid'].includes(o.status)).length;
   const lines: PayLine[] = [];
 
   if (plan.type === 'tier') {
     const revenue = orders.reduce((s, o) => s + Math.round(toNumber(o.totalAmountValue ?? o.totalAmount)), 0);
     const { current, next } = pickTier(plan.tiers, revenue);
-    for (const p of current?.pay ?? []) if (p.amount) lines.push({ label: p.label, note: null, amount: p.amount });
+    for (const p of current?.pay ?? []) {
+      if (p.amount) lines.push(p.prorate ? byDays(p.label, p.amount) : { label: p.label, note: null, amount: p.amount });
+    }
     return result(revenue, 'Doanh số xét bậc', current?.label ?? null,
-      next && { label: next.label, from: next.from }, { count: 0, amount: 0 }, 0);
+      next && { label: next.label, from: next.from }, 0);
   }
 
   let brandRevenue = 0, otherProfit = 0, missingCost = 0;
-  const first = { count: 0, amount: 0 };
   for (const o of orders) {
     const subtotal = o.items.reduce((s, i) => s + i.lineTotal, 0);
     // Chiết khấu cả đơn chia đều theo giá trị dòng hàng; phí ship không tính doanh số.
     const keep = subtotal > 0 ? Math.max(0, 1 - toNumber(o.discountAmount) / subtotal) : 1;
-    if (firstOrderIds.has(o.id)) {
-      first.count += 1;
-      first.amount += subtotal * keep;
-      continue;
-    }
     for (const item of o.items) {
       const net = item.lineTotal * keep;
       if (item.product?.brand?.name?.trim().toLowerCase() === plan.brand.toLowerCase()) brandRevenue += net;
@@ -88,10 +110,9 @@ export function computePayroll(
     }
   }
   brandRevenue = Math.round(brandRevenue);
-  first.amount = Math.round(first.amount);
   const { current, next } = pickTier(plan.tiers, brandRevenue);
 
-  if (plan.base) lines.push({ label: 'Lương cứng', note: null, amount: plan.base });
+  if (plan.base) lines.push(byDays('Lương cơ bản', plan.base));
   if (plan.hourly_rate) {
     lines.push({
       label: 'Lương theo giờ',
@@ -111,11 +132,11 @@ export function computePayroll(
     amount: Math.round((Math.max(0, otherProfit) * plan.other_profit_rate) / 100),
   });
   return result(brandRevenue, `Doanh số ${plan.brand}`, current ? `Mức ${pct(current.rate)}` : null,
-    next && { label: `mức ${pct(next.rate)}`, from: next.from }, first, missingCost);
+    next && { label: `mức ${pct(next.rate)}`, from: next.from }, missingCost);
 
   function result(
     revenue: number, revenueLabel: string, level: string | null,
-    nextTier: { label: string; from: number } | null, firstOrders: { count: number; amount: number }, missing: number,
+    nextTier: { label: string; from: number } | null, missing: number,
   ) {
     return {
       total: lines.reduce((s, l) => s + (l.amount ?? 0), 0),
@@ -124,11 +145,11 @@ export function computePayroll(
       revenue_label: revenueLabel,
       level,
       next_tier: nextTier && { ...nextTier, remaining: nextTier.from - revenue },
-      first_orders: firstOrders,
       in_progress_orders: inProgress,
       missing_cost_lines: missing,
       hourly: plan.type === 'commission' && Boolean(plan.hourly_rate),
       hours,
+      days: { ...calendar, off: attendance.days_off, worked },
     };
   }
 }

@@ -149,9 +149,10 @@ Nền thông báo dùng chung + việc đầu tiên: nhắc kế toán xuất VA
 
 ## 15/12/2026 — Lương tạm tính trên màn hình chính (nhánh `feature/staff-payroll`)
 
-- Thẻ "Lương tạm tính" ở Home (tự tải lại mỗi phút; ai không có cơ chế thì không hiện) + bảng cả đội và ô nhập giờ ở Báo cáo → Doanh số nhân sự (owner/admin).
-- API: `GET /api/v1/sale-app/payroll/me`, `GET /api/v1/sale-app/payroll`, `PUT /api/v1/sale-app/payroll/hours`. Code: `backend/src/modules/reports/payroll-{service,routes}.ts`.
-- **Mức lương nằm ở DB, KHÔNG ở code/docs**: `app_settings.setting_key = 'payroll_plans'`, JSON `{ userId: [cơ chế theo effective_from 'YYYY-MM'] }` (kiểu dữ liệu ở `payroll-service.ts`). Đổi mức: THÊM một cơ chế có tháng hiệu lực mới, đừng sửa cái cũ. Giờ làm: `payroll_hours:<tháng>:<userId>`.
+- Thẻ "Lương tạm tính" ở Home (tự tải lại mỗi phút; ai không có cơ chế thì không hiện) + bảng cả đội và ô nhập giờ làm / ngày nghỉ ở Báo cáo → Doanh số nhân sự (owner/admin).
+- API: `GET /api/v1/sale-app/payroll/me`, `GET /api/v1/sale-app/payroll`, `PUT /api/v1/sale-app/payroll/attendance` (`field`: `hours` | `days_off`). Code: `backend/src/modules/reports/payroll-{service,routes}.ts`.
+- **Mức lương nằm ở DB, KHÔNG ở code/docs**: `app_settings.setting_key = 'payroll_plans'`, JSON `{ userId: [cơ chế theo effective_from 'YYYY-MM'] }` (kiểu dữ liệu ở `payroll-service.ts`). Đổi mức: THÊM một cơ chế có tháng hiệu lực mới, đừng sửa cái cũ. Chấm công: `payroll_hours:<tháng>:<userId>`, `payroll_days_off:<tháng>:<userId>`.
 - Deploy: backend → ghi `payroll_plans` vào production → sale-app sang `main`. Không đổi schema.
-- Anh Philip chốt: đơn đầu của khách mới để riêng, chưa tính thưởng (chờ tỉ lệ). Cách hiểu đã duyệt: đạt mốc nào nhân % cho toàn bộ doanh số Manhae; cơ chế theo bậc tính mọi thương hiệu gồm cả đơn đầu; đơn đang xử lý vẫn tính tạm.
+- Anh Philip chốt: đơn đầu của khách mới tính vào doanh số như đơn thường; lương cơ bản theo ngày đi làm thực tế. Cách hiểu đã duyệt: đạt mốc nào nhân % cho toàn bộ doanh số Manhae; cơ chế theo bậc tính mọi thương hiệu; đơn đang xử lý vẫn tính tạm.
+- Em tự hiểu, CHƯA được anh xác nhận: ngày công chuẩn = thứ 2–thứ 7 (chưa trừ ngày lễ); với cơ chế theo bậc chỉ P1 tính theo ngày công (`prorate: true`), P2/X3/bảo hiểm/P3 giữ nguyên.
 - Test: `cd backend && node --import tsx --test tests/payroll.test.ts`.

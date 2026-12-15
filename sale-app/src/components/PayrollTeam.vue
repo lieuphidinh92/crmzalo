@@ -1,5 +1,5 @@
 <script setup>
-// Bảng lương tạm tính cả đội + ô nhập giờ làm — chỉ owner/admin (backend cũng chặn).
+// Bảng lương tạm tính cả đội + ô nhập giờ làm / ngày nghỉ — chỉ owner/admin (backend cũng chặn).
 import { ref, watch, onMounted } from 'vue';
 import { api } from '../api/client';
 import { formatVND } from '../composables/useFormat';
@@ -11,23 +11,28 @@ const staff = ref([]);
 const loading = ref(true);
 const errorMsg = ref('');
 const openId = ref('');
-const hourText = ref({});
+const inputText = ref({});
 const saving = ref('');
-const hourError = ref({});
+const inputError = ref({});
 
-const toText = (hours) => (hours === null ? '' : String(hours).replace('.', ','));
+// Người ăn lương giờ nhập tổng giờ; còn lại nhập số ngày nghỉ, ngày công tự tính.
+const fieldOf = (s) => (s.hourly
+  ? { name: 'hours', label: 'Tổng giờ làm trong tháng', value: s.hours, placeholder: '176', button: 'Lưu giờ', hint: 'Nhập số giờ, ví dụ 176 hoặc 176,5' }
+  : { name: 'days_off', label: 'Số ngày nghỉ trong tháng', value: s.days.off, placeholder: '0', button: 'Lưu ngày nghỉ', hint: 'Nhập số ngày, ví dụ 1 hoặc 0,5' });
+
+const toText = (value) => (value === null || value === undefined ? '' : String(value).replace('.', ','));
 
 let requestNo = 0;
 async function load() {
   const current = ++requestNo;
   loading.value = true;
   errorMsg.value = '';
-  hourError.value = {};
+  inputError.value = {};
   try {
     const { data } = await api.get('/sale-app/payroll', { params: { month: props.month } });
     if (current !== requestNo) return;
     staff.value = data.staff;
-    hourText.value = Object.fromEntries(data.staff.map((s) => [s.user_id, toText(s.hours)]));
+    inputText.value = Object.fromEntries(data.staff.map((s) => [s.user_id, toText(fieldOf(s).value)]));
   } catch (err) {
     if (current === requestNo) errorMsg.value = err.response?.data?.error || 'Không tải được bảng lương';
   } finally {
@@ -37,26 +42,27 @@ async function load() {
 watch(() => props.month, load);
 onMounted(load);
 
-async function saveHours(person) {
+async function saveAttendance(person) {
   const id = person.user_id;
+  const field = fieldOf(person);
   const month = props.month;
-  const text = (hourText.value[id] ?? '').trim();
+  const text = (inputText.value[id] ?? '').trim();
   // Chỉ nhận "176" hoặc "176,5"; không đoán khi gõ lạ như "1.760".
   if (text && !/^\d{1,3}([.,]\d{1,2})?$/.test(text)) {
-    hourError.value[id] = 'Nhập số giờ, ví dụ 176 hoặc 176,5';
+    inputError.value[id] = field.hint;
     return;
   }
   saving.value = id;
-  hourError.value[id] = '';
+  inputError.value[id] = '';
   try {
-    const { data } = await api.put('/sale-app/payroll/hours', {
-      month, user_id: id, hours: text ? Number(text.replace(',', '.')) : null,
+    const { data } = await api.put('/sale-app/payroll/attendance', {
+      month, user_id: id, field: field.name, value: text ? Number(text.replace(',', '.')) : null,
     });
     if (month !== props.month) return;
     staff.value = staff.value.map((s) => (s.user_id === id && data.payroll ? data.payroll : s));
-    hourText.value[id] = toText(data.payroll?.hours ?? null);
+    inputText.value[id] = toText(data.payroll ? fieldOf(data.payroll).value : null);
   } catch (err) {
-    hourError.value[id] = err.response?.data?.error || 'Không lưu được, thử lại';
+    inputError.value[id] = err.response?.data?.error || 'Không lưu được, thử lại';
   } finally {
     saving.value = '';
   }
@@ -89,14 +95,14 @@ async function saveHours(person) {
             <span v-if="s.hourly && s.hours === null" class="block text-[11px] text-amber-600">chưa gồm lương giờ</span>
           </span>
         </button>
-        <form v-if="s.hourly" class="mt-2 flex flex-wrap items-center gap-2" @submit.prevent="saveHours(s)">
-          <label :for="`hours-${s.user_id}`" class="text-xs text-ink-secondary">Tổng giờ làm trong tháng</label>
+        <form class="mt-2 flex flex-wrap items-center gap-2" @submit.prevent="saveAttendance(s)">
+          <label :for="`attendance-${s.user_id}`" class="text-xs text-ink-secondary">{{ fieldOf(s).label }}</label>
           <input
-            :id="`hours-${s.user_id}`"
-            v-model="hourText[s.user_id]"
+            :id="`attendance-${s.user_id}`"
+            v-model="inputText[s.user_id]"
             type="text"
             inputmode="decimal"
-            placeholder="176"
+            :placeholder="fieldOf(s).placeholder"
             class="h-11 w-24 rounded-input border border-line-300 px-3 text-right text-base tabular-nums lg:h-9 lg:text-sm"
           />
           <button
@@ -104,9 +110,10 @@ async function saveHours(person) {
             :disabled="saving === s.user_id"
             class="h-11 rounded-input bg-royal-700 px-4 text-xs font-semibold text-white active:bg-royal-800 disabled:opacity-60 lg:h-9"
           >
-            {{ saving === s.user_id ? 'Đang lưu…' : 'Lưu giờ' }}
+            {{ saving === s.user_id ? 'Đang lưu…' : fieldOf(s).button }}
           </button>
-          <span v-if="hourError[s.user_id]" role="alert" class="w-full text-xs text-red-700">{{ hourError[s.user_id] }}</span>
+          <span v-if="!s.hourly" class="text-xs text-ink-secondary">Đi làm {{ s.days.worked.toLocaleString('vi-VN') }}/{{ s.days.standard }} ngày công</span>
+          <span v-if="inputError[s.user_id]" role="alert" class="w-full text-xs text-red-700">{{ inputError[s.user_id] }}</span>
         </form>
         <PayrollBreakdown v-if="openId === s.user_id" :data="s" class="mt-4 mb-2" />
       </li>
